@@ -666,6 +666,45 @@ More notes to come...
 // #@ll
 //            `},  
             //////////////////////////////////////////////////// PDF TEMPLATE ////////////////////////////////////////////////////////////
+        {
+                id: 59,
+                title: "Linux - check DNS settings",
+                excerpt: "Check DNS settings or test DNS resolution",
+                date: "12-01-2026",
+                content: `# Linux - check DNS settings
+ <br>  
+<br>
+
+Use one of these commands to see which DNS servers your system is currently using.   
+
+\`\`\`
+resolvectl status
+systemd-resolve --status
+nmcli dev show | grep DNS
+cat /etc/resolv.conf
+\`\`\`   
+
+Test DNS Resolution   
+\`\`\`
+dig example.com
+dig +short example.com
+dig @8.8.8.8 example.com
+nslookup example.com
+host example.com
+\`\`\`
+
+Test how your system resolves a name using the exact same order defined in /etc/nsswitch.conf (checking /etc/hosts before querying DNS).   
+\`\`\`
+getent hosts example.com
+\`\`\`
+
+ <br>  
+<br>
+
+
+
+#@ll
+            `},            
                     {
                 id: 58,
                 title: "Termux - Automated Li-Ion Battery Charge Limiter via Local Tuya LAN Control",
