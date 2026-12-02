@@ -949,7 +949,12 @@ EOF
 \`\`\`
 chmod +x ~/battery_monitor.sh
 \`\`\`   
-   
+
+Even though variables are  being specified on the battery_monitor.sh script, they could be manually set if needed with:   
+\`\`\`
+source ~/.tuya.env
+\`\`\`   
+
    
 • Deployment & Android OS Considerations   
 Android aggressively suspends background processes and throttles Wi-Fi radios when the screen is off (Doze Mode).   
