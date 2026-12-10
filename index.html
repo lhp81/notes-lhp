@@ -137,6 +137,78 @@
             transform: scale(1.1) rotate(15deg);
         }
 
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .battery-widget {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: rgba(255, 255, 255, 0.14);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 0.45rem 0.85rem;
+            border-radius: 25px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            user-select: none;
+            cursor: default;
+        }
+
+        .battery-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #eab308;
+            flex-shrink: 0;
+        }
+
+        .battery-dot.live {
+            background: #4ade80;
+            box-shadow: 0 0 6px #4ade80;
+        }
+
+        .battery-bar {
+            width: 26px;
+            height: 12px;
+            border: 1.5px solid rgba(255, 255, 255, 0.9);
+            border-radius: 3px;
+            padding: 1.5px;
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .battery-bar::after {
+            content: '';
+            position: absolute;
+            right: -4px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 2px;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 0 1px 1px 0;
+        }
+
+        .battery-fill {
+            height: 100%;
+            width: 0%;
+            background: #4ade80;
+            border-radius: 1px;
+            transition: width 0.4s ease, background 0.4s ease;
+        }
+
+        .battery-details {
+            font-weight: 400;
+            opacity: 0.9;
+            font-size: 0.8rem;
+        }
+
         .container {
             max-width: 1200px;
             margin: 0 auto;
@@ -544,7 +616,15 @@
                 <input type="text" class="search-input" placeholder="Search articles or @ll" id="searchInput">
                 <button class="search-btn" id="searchBtn">🔍</button>
             </div>
-            <button class="theme-toggle" id="themeToggle">🌙</button>
+                    <div class="header-controls">
+                    <div class="battery-widget" id="batteryWidget" title="Connecting to host battery...">
+                    <span class="battery-dot" id="batDot"></span>
+                    <div class="battery-bar"><div class="battery-fill" id="batFill"></div></div>
+                    <span id="batPct">--%</span>
+                    <span class="battery-details" id="batInfo">Connecting...</span>
+                </div>
+                <button class="theme-toggle" id="themeToggle">🌙</button>
+            </div>
         </div>
     </header>
 
@@ -563,7 +643,7 @@
 
     <script>
         //////////////////////////////////////////////////// START of Advertisements ////////////////////////////////////////////////////////////
-        const advertisementsData = [
+//        const AdvertisementsData = [
             //{
             //    id: 1,
             //    type: 'banner',
@@ -616,7 +696,7 @@
              //   impressions: 0,
              //   clicks: 0
             //}
-        ];        
+ //       ];        
         const articlesData = [
 
 
@@ -4940,13 +5020,47 @@ Load Trilium by navigating to http://hostIP:8080 (_replace 8080 for the port on 
             header.parentNode.insertBefore(headerAdContainer, header.nextSibling);
         }
 
+        function initBatteryMonitor() {
+            const dot = document.getElementById('batDot');
+            const fill = document.getElementById('batFill');
+            const pctEl = document.getElementById('batPct');
+            const infoEl = document.getElementById('batInfo');
+            const widget = document.getElementById('batteryWidget');
+
+            const source = new EventSource('/events');
+
+            source.onopen = () => dot.classList.add('live');
+            source.onerror = () => {
+                dot.classList.remove('live');
+                infoEl.textContent = 'Offline';
+            };
+
+            source.onmessage = (event) => {
+                const b = JSON.parse(event.data);
+                const pct = Number(b.percentage ?? 0);
+                const isCharging = b.status === 'CHARGING' || b.status === 'FULL';
+
+                pctEl.textContent = `${pct}%`;
+                fill.style.width = `${pct}%`;
+                fill.style.background =
+                    pct <= 20 ? '#ef4444' : pct <= 50 ? '#eab308' : '#4ade80';
+
+                const bolt = isCharging ? '⚡ ' : '';
+                const temp = b.temperature != null ? `${b.temperature}°C` : '';
+                infoEl.textContent = `${bolt}${temp}`.trim() || b.status;
+
+                widget.title = `Host Battery: ${pct}% | ${b.status} (${b.plugged}) | Temp: ${temp} | Health: ${b.health}`;
+            };
+        }
+
         // Initialize
         function init() {
             // Always render the six newest posts on initial page load or refresh.
+	    initBatteryMonitor();
             currentArticles = newestFirstArticles.slice(0, 6);
             renderArticles(currentArticles);
             setupEventListeners();
-            addHeaderAd();
+//            addHeaderAd();
             
             // Show sidebar ad after 3 seconds
             setTimeout(showSidebarAd, 3000);
