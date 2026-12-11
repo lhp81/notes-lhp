@@ -747,6 +747,411 @@ More notes to come...
 //            `},  
             //////////////////////////////////////////////////// PDF TEMPLATE ////////////////////////////////////////////////////////////
         {
+                id: 60,
+                title: "Termux - Manage cellphone camera",
+                excerpt: "Termux - Manage cellphone camera",
+                date: "12-12-2026",
+                content: `# Termux - Manage cellphone camera
+ <br>  
+<br>
+
+Control the phone's camera to your webpage via Termux.   
+   
+
+Termux:API Snapshots (Best for Pure Termux / Zero Extra Apps)   
+Keep everything strictly inside Termux using Termux:API, you can capture still photos on demand.   
+   
+
+• Project Setup in Termux   
+
+
+Run these commands in Termux to set up your project folder and install Express   
+(assuming termux-api is already installed):   
+\`\`\`
+pkg update && pkg install nodejs termux-api
+mkdir phone-monitor && cd phone-monitor
+mkdir public
+npm init -y
+npm install express
+termux-setup-storage
+\`\`\`   
+   
+• Backend Server (server.js)   
+
+   
+\`\`\`
+const express = require('express');
+const { exec } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const app = express();
+
+// Set credentials via environment variables (fallback defaults shown)
+const AUTH_USER = process.env.MONITOR_USER || 'admin';
+const AUTH_PASS = process.env.MONITOR_PASS || 'changeme123';
+
+// Constant-time string comparison to prevent timing attacks
+function safeCompare(a, b) {
+  const bufA = Buffer.from(String(a));
+  const bufB = Buffer.from(String(b));
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+// 0. HTTP Basic Authentication Middleware (Protects ALL routes & static files)
+app.use((req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader || !authHeader.startsWith('Basic ')) {
+    res.setHeader('WWW-Authenticate', 'Basic realm="Phone Monitor"');
+    return res.status(401).send('Authentication required.');
+  }
+
+  const base64Credentials = authHeader.split(' ')[1];
+  const credentials = Buffer.from(base64Credentials, 'base64').toString('utf8');
+  const separatorIndex = credentials.indexOf(':');
+  const user = credentials.slice(0, separatorIndex);
+  const pass = credentials.slice(separatorIndex + 1);
+
+  if (safeCompare(user, AUTH_USER) && safeCompare(pass, AUTH_PASS)) {
+    return next();
+  }
+
+  res.setHeader('WWW-Authenticate', 'Basic realm="Phone Monitor"');
+  return res.status(401).send('Invalid credentials.');
+});
+
+// Save directly to Android's public Pictures folder
+const savedDir = '/sdcard/Pictures/PhoneMonitor';
+if (!fs.existsSync(savedDir)) {
+  fs.mkdirSync(savedDir, { recursive: true });
+}
+
+app.use(express.static('public'));
+// Expose the Android Pictures/PhoneMonitor folder to the webpage at /gallery/
+app.use('/gallery', express.static(savedDir));
+
+let cachedBattery = null;
+let lastBatteryFetch = 0;
+let isCapturing = false;
+
+// 1. Live Battery Endpoint
+app.get('/api/battery', (req, res) => {
+  const now = Date.now();
+  if (cachedBattery && now - lastBatteryFetch < 10000) {
+    return res.json(cachedBattery);
+  }
+
+  exec('termux-battery-status', (err, stdout) => {
+    if (err) return res.status(500).json({ error: 'Battery read failed' });
+    cachedBattery = JSON.parse(stdout);
+    lastBatteryFetch = now;
+    res.json(cachedBattery);
+  });
+});
+
+// 2. Camera Snapshot Endpoint
+app.post('/api/snap', (req, res) => {
+  if (isCapturing) {
+    return res.status(429).json({ error: 'Camera is busy' });
+  }
+
+  const camId = req.query.cam === '1' ? '1' : '0';
+  const outputPath = path.join(__dirname, 'public', 'latest.jpg');
+  isCapturing = true;
+
+  exec(\`termux-camera-photo -c \${camId} "\${outputPath}"\`, (err) => {
+    isCapturing = false;
+    if (err) return res.status(500).json({ error: 'Capture failed' });
+    res.json({ url: \`/latest.jpg?t=$\{Date.now()\}\` });
+  });
+});
+
+// 3. Save Snapshot to Android Pictures Folder
+app.post('/api/save', (req, res) => {
+  const sourcePath = path.join(__dirname, 'public', 'latest.jpg');
+
+  if (!fs.existsSync(sourcePath)) {
+    return res.status(404).json({ error: 'No photo captured yet' });
+  }
+
+  // Format timestamp using local time: YYYY-MM-DD_HH-MM-SS
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  const localISOTime = new Date(now - offset).toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-');
+  
+  const filename = \`photo-\${localISOTime}.jpg\`;
+  const destPath = path.join(savedDir, filename);
+
+  fs.copyFile(sourcePath, destPath, (err) => {
+    if (err) return res.status(500).json({ error: 'Failed to save photo. Did you run termux-setup-storage?' });
+    
+    exec(\`termux-media-scan "\${destPath}"\`);
+    res.json({ savedAs: filename });
+  });
+});
+
+// 4. List Saved Photos for Web Gallery
+app.get('/api/photos', (req, res) => {
+  fs.readdir(savedDir, (err, files) => {
+    if (err) return res.status(500).json({ error: 'Unable to read gallery' });
+    
+    const images = files
+      .filter(file => file.endsWith('.jpg'))
+      .sort()
+      .reverse();
+      
+    res.json(images);
+  });
+});
+
+// 5. Delete a Saved Photo
+app.delete('/api/photos/:filename', (req, res) => {
+  const safeFilename = path.basename(req.params.filename);
+  const filePath = path.join(savedDir, safeFilename);
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'File not found' });
+  }
+
+  fs.unlink(filePath, (err) => {
+    if (err) return res.status(500).json({ error: 'Failed to delete photo' });
+    
+    exec(\`termux-media-scan "\${filePath}"\`);
+    res.json({ deleted: safeFilename });
+  });
+});
+
+// 6. Flashlight / Torch Endpoint
+app.post('/api/torch', (req, res) => {
+  const state = req.query.state === 'on' ? 'on' : 'off';
+  exec(\`termux-torch \${state}\`, (err) => {
+    if (err) return res.status(500).json({ error: 'Torch failed' });
+    res.json({ torch: state });
+  });
+});
+
+app.listen(3001, '0.0.0.0', () => {
+  console.log(\`Dashboard live at http://localhost:3001 (User: \${AUTH_USER})\`);
+});
+
+\`\`\`
+   
+• Frontend Dashboard (public/index.html)   
+
+\`\`\`
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phone Monitor</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #121212; color: #f5f5f5; max-width: 600px; margin: 20px auto; padding: 0 16px; }
+    .card { background: #1e1e1e; padding: 16px; border-radius: 12px; margin-bottom: 16px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button, select { padding: 10px 14px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; background: #2d2d2d; color: #fff; }
+    button.primary { background: #2563eb; font-weight: 600; }
+    button.success { background: #16a34a; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    img#feed { width: 100%; border-radius: 8px; margin-top: 12px; background: #000; min-height: 240px; object-fit: cover; }
+    #save-status { margin-top: 10px; font-size: 13px; color: #4ade80; min-height: 18px; }
+    
+    /* Gallery Grid & Delete Button */
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+    .gallery-item { position: relative; display: flex; flex-direction: column; color: #aaa; font-size: 11px; }
+    .gallery-item a { text-decoration: none; color: inherit; }
+    .gallery-item img { width: 100%; height: 100px; object-fit: cover; border-radius: 6px; background: #000; margin-bottom: 4px; display: block; }
+    .delete-btn {
+      position: absolute; top: 4px; right: 4px;
+      background: rgba(220, 38, 38, 0.9); color: #fff;
+      border: none; border-radius: 50%; width: 24px; height: 24px;
+      padding: 0; font-size: 14px; font-weight: bold; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .delete-btn:hover { background: #ef4444; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h3> Host Battery</h3>
+    <div id="battery-info">Loading battery status...</div>
+  </div>
+
+  <div class="card">
+    <h3> Remote Camera</h3>
+    <img id="feed" alt="Press Snap Photo to capture" />
+    <div class="controls">
+      <select id="cam-select">
+        <option value="0">Back Camera</option>
+        <option value="1">Front Camera</option>
+      </select>
+      <button id="snap-btn" class="primary" onclick="takePhoto()">Snap Photo</button>
+      <button id="save-btn" class="success" onclick="savePhoto()" disabled>Save Photo</button>
+      <button id="auto-btn" onclick="toggleAuto()">Auto: OFF</button>
+      <button id="torch-btn" onclick="toggleTorch()">Flash: OFF</button>
+    </div>
+    <div id="save-status"></div>
+  </div>
+
+  <div class="card">
+    <h3> Saved Gallery (Pictures/PhoneMonitor)</h3>
+    <div id="gallery" class="gallery-grid">Loading gallery...</div>
+  </div>
+
+  <script>
+    let autoInterval = null;
+    let torchOn = false;
+
+    async function updateBattery() {
+      try {
+        const res = await fetch(\'/api/battery\');
+        const data = await res.json();
+        document.getElementById(\'battery-info\').innerText =
+          \`\${data.percentage}% • \${data.status} • \${data.temperature}°C (\${data.health})\`;
+      } catch {
+        document.getElementById(\'battery-info\').innerText = \'Error reading battery\';
+      }
+    }
+
+
+    async function takePhoto() {
+      const btn = document.getElementById('snap-btn');
+      const cam = document.getElementById('cam-select').value;
+      btn.disabled = true;
+      btn.innerText = 'Capturing...';
+
+      try {
+        const res = await fetch(\`/api/snap?cam=\${cam}\`, { method: 'POST' });
+        const data = await res.json();
+        if (data.url) {
+          document.getElementById('feed').src = data.url;
+          document.getElementById('save-btn').disabled = false;
+          document.getElementById('save-status').innerText = '';
+        }
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Snap Photo';
+      }
+    }
+
+
+    async function savePhoto() {
+      const btn = document.getElementById('save-btn');
+      const status = document.getElementById('save-status');
+      btn.disabled = true;
+
+      try {
+        const res = await fetch('/api/save', { method: 'POST' });
+        const data = await res.json();
+        if (data.savedAs) {
+          status.innerText = \`Saved to Pictures/PhoneMonitor/\${data.savedAs}\`;
+          loadGallery();
+        } else {
+          status.innerText = data.error || 'Error saving photo';
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deletePhoto(filename) {
+      if (!confirm(\`Delete \${filename}?\`)) return;
+
+      try {
+        const res = await fetch(\`/api/photos/\${encodeURIComponent(filename)}\`, {
+          method: 'DELETE'
+        });
+        if (res.ok) {
+          loadGallery();
+        } else {
+          alert('Failed to delete photo');
+        }
+      } catch {
+        alert('Error connecting to server');
+      }
+    }
+
+    async function loadGallery() {
+      const container = document.getElementById('gallery');
+      try {
+        const res = await fetch('/api/photos');
+        const files = await res.json();
+
+        if (!files.length) {
+          container.innerHTML = '<div style="color:#888;font-size:13px;">No saved photos yet.</div>';
+          return;
+        }
+
+        container.innerHTML = files.map(file => \`
+          <div class="gallery-item">
+            <button class="delete-btn" title="Delete photo" onclick="deletePhoto('\${file}')">&times;</button>
+            <a href="/gallery/\${file}" target="_blank">
+              <img src="/gallery/\${file}" loading="lazy" alt="\${file}" />
+              <span>\${file.replace('photo-', '').replace('.jpg', '')}</span>
+            </a>
+          </div>
+        \`).join('');
+      } catch {
+        container.innerText = 'Error loading gallery';
+      }
+    }
+
+
+    function toggleAuto() {
+      const btn = document.getElementById('auto-btn');
+      if (autoInterval) {
+        clearInterval(autoInterval);
+        autoInterval = null;
+        btn.innerText = 'Auto: OFF';
+      } else {
+        takePhoto();
+        autoInterval = setInterval(takePhoto, 4000);
+        btn.innerText = 'Auto: ON (4s)';
+      }
+    }
+
+
+    async function toggleTorch() {
+      torchOn = !torchOn;
+      const state = torchOn ? 'on' : 'off';
+      await fetch(\`/api/torch?state=\${state}\`, { method: 'POST' });
+      document.getElementById('torch-btn').innerText = \`Flash: \${state.toUpperCase()}\`;
+    }
+
+
+    updateBattery();
+    loadGallery();
+    setInterval(updateBattery, 10000);
+  </s cript>
+</body>
+</html>
+\`\`\`   
+   
+File tree would look like:   
+![](images/cellphone_screen_monitor.png)   
+
+
+With the code in place, run:   
+\`\`\`
+MONITOR_USER="user" MONITOR_PASS="password" node server.js
+\`\`\`   
+   
+Then go to:   
+\`\`\`
+http://localhost:3001
+\`\`\`   
+
+ <br>  
+<br>
+
+
+
+#@ll
+            `},              
+        {
                 id: 59,
                 title: "Linux - check DNS settings",
                 excerpt: "Check DNS settings or test DNS resolution",
