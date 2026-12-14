@@ -747,6 +747,57 @@ More notes to come...
 //            `},  
             //////////////////////////////////////////////////// PDF TEMPLATE ////////////////////////////////////////////////////////////
         {
+                id: 61,
+                title: "Linux - ssh - no matching host key type found",
+                excerpt: "Linux - ssh - no matching host key type found",
+                date: "12-13-2026",
+                content: `# Linux - ssh - no matching host key type found
+ <br>  
+<br>
+How to overcome the following error when trying to ssh to a remote host.   
+   
+\`\`\`
+Unable to negotiate with 192.168.40.11 port 22: no matching host key type found. Their offer: ssh-rsa
+\`\`\`   
+
+Additional options to the ssh command   
+\`\`\`
+ssh -o HostKeyAlgorithms=ssh-rsa -o PubkeyAcceptedAlgorithms=ssh-rsa -o RequiredRSASize=1024 user@192.168.40.11   
+
+# The HostKeyAlgorithms=ssh-rsa option tells an SSH client or server to accept or use the legacy ssh-rsa (SHA-1) signature algorithm to verify the server's identity.
+# Using PubkeyAcceptedAlgorithms=+ssh-rsa re-enables legacy RSA-SHA1 public key authentication in OpenSSH 8.8 and newer, which disables it by default due to SHA-1 vulnerabilities.
+# The RequiredRSASize=1024 SSH option lowers the minimum acceptable RSA key length to 1024 bits, allowing your client to connect to older servers or network devices that fail with a "Bad server host key: Invalid key length" or libcrypto error.
+\`\`\`   
+   
+Even then, if we receive the error below:   
+\`\`\`
+ssh_dispatch_run_fatal: Connection to 192.168.40.11 port 22: error in libcrypto: invalid digest
+\`\`\`   
+   
+Check the current crypto policy, which will most likely be DEFAULT   
+\`\`\`
+update-crypto-policies --show
+\`\`\`   
+   
+Set it to LEGACY:   
+\`\`\`
+sudo update-crypto-policies --set LEGACY   
+\`\`\`
+   
+After working on the remote server, you may revert the change:   
+\`\`\`
+sudo update-crypto-policies --set DEFAULT
+\`\`\`
+
+
+ <br>  
+<br>
+
+
+
+#@ll
+            `},            
+        {
                 id: 60,
                 title: "Termux - Manage cellphone camera",
                 excerpt: "Termux - Manage cellphone camera",
