@@ -747,6 +747,39 @@ More notes to come...
 //            `},  
             //////////////////////////////////////////////////// PDF TEMPLATE ////////////////////////////////////////////////////////////
         {
+                id: 62,
+                title: "Linux & Windows - Check HASH sum",
+                excerpt: "Linux & Windows - Check HASH sum",
+                date: "12-19-2026",
+                content: `# Linux & Windows - Check HASH sum
+ <br>
+<br>
+
+Windows:   
+   
+
+\`\`\`
+(Get-Content (Get-FileHash "C:/\path/\ffile.ext" -Algorithm SHA512).Hash -eq ((Get-Content "C:/\path/\ffile.sha512sum").Split(" ")[0])
+\`\`\`
+
+Linux:   
+   
+\`\`\`
+sha512sum your-file
+cat your-file.sha512sum
+
+#or
+
+[ "$(sha512sum your-file | awk '{print $1}')" = "$(awk '{print $1}' your-file.sha512sum)" ] && echo "MATCH" || echo "MISMATCH"
+\`\`\`
+ <br>
+<br>   
+   
+
+
+#@ll
+            `},
+        {
                 id: 61,
                 title: "Linux - ssh - no matching host key type found",
                 excerpt: "Linux - ssh - no matching host key type found",
